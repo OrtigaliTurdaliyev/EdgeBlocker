@@ -1,7 +1,10 @@
 package com.example.edgeblocker
 
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
@@ -13,8 +16,12 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -26,10 +33,20 @@ import com.google.android.material.materialswitch.MaterialSwitch
 class MainActivity : AppCompatActivity() {
 
     private lateinit var permCard: LinearLayout
+    private lateinit var overlayPermRow: LinearLayout
+    private lateinit var usagePermRow: LinearLayout
+
     private lateinit var statusDot: View
     private lateinit var statusTitle: TextView
     private lateinit var statusSubtitle: TextView
     private lateinit var mainActionBtn: TextView
+
+    private lateinit var gamesSummaryText: TextView
+    private lateinit var modeBtnChip: TextView
+    private lateinit var modeHandleChip: TextView
+    private lateinit var modeDescText: TextView
+    private lateinit var sizeBadge: TextView
+
     private lateinit var previewView: LandscapePreviewView
     private lateinit var leftValueBadge: TextView
     private lateinit var rightValueBadge: TextView
@@ -52,12 +69,6 @@ class MainActivity : AppCompatActivity() {
         window.statusBarColor = bgObsidian
         window.navigationBarColor = bgObsidian
 
-        val prefs = getSharedPreferences("edge_prefs", Context.MODE_PRIVATE)
-        var leftWidth = prefs.getInt("left_width", 55)
-        var rightWidth = prefs.getInt("right_width", 55)
-        var showTint = prefs.getBoolean("show_tint", true)
-        var landscapeOnly = prefs.getBoolean("landscape_only", true)
-
         val scrollView = ScrollView(this).apply {
             setBackgroundColor(bgObsidian)
             isFillViewport = true
@@ -65,14 +76,16 @@ class MainActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(20), dp(18), dp(32))
+            setPadding(dp(18), dp(20), dp(18), dp(36))
         }
 
-        // --- HEADER ---
+        // =====================================================================
+        // 1. HEADER
+        // =====================================================================
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(18))
+            setPadding(0, 0, 0, dp(16))
         }
 
         val titleCol = LinearLayout(this).apply {
@@ -81,14 +94,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         val appTitle = TextView(this).apply {
-            text = "EdgeBlocker"
+            text = "EdgeBlocker Pro"
             setTextColor(textPrimary)
-            textSize = 26f
+            textSize = 25f
             typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
         }
 
         val appSub = TextView(this).apply {
-            text = "Pro Touch Guard • S25 Ultra"
+            text = "Smart Game Touch Guard • S25 Ultra"
             setTextColor(textSecondary)
             textSize = 13f
             setPadding(0, dp(2), 0, 0)
@@ -97,58 +110,61 @@ class MainActivity : AppCompatActivity() {
         titleCol.addView(appTitle)
         titleCol.addView(appSub)
 
-        val badgePill = TextView(this).apply {
-            text = "ONE UI 7"
+        val versionPill = TextView(this).apply {
+            text = "v3.0"
             setTextColor(cyanAccent)
-            textSize = 11f
+            textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(12), dp(6), dp(12), dp(6))
             background = pillDrawable(Color.parseColor("#102A38"), Color.parseColor("#1D4E68"))
         }
 
         headerRow.addView(titleCol)
-        headerRow.addView(badgePill)
+        headerRow.addView(versionPill)
         root.addView(headerRow)
 
-        // --- PERMISSION ALERT CARD ---
-        permCard = createCard(Color.parseColor("#1D1619"), Color.parseColor("#4A202A")).apply {
-            val permTitle = TextView(this@MainActivity).apply {
-                text = "Tizim ruxsati talab qilinadi"
+        // =====================================================================
+        // 2. PERMISSIONS CARD (AUTO-HIDES WHEN BOTH GRANTED)
+        // =====================================================================
+        permCard = createCard(Color.parseColor("#1B1419"), Color.parseColor("#4A202C")).apply {
+            val pTitle = TextView(this@MainActivity).apply {
+                text = "Kerakli ruxsatlar"
                 setTextColor(redDanger)
                 textSize = 15f
                 typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, 0, 0, dp(10))
             }
-            val permDesc = TextView(this@MainActivity).apply {
-                text = "O'yin ustida chetki zonalarni bloklash uchun «Boshqa ilovalar ustida ko'rsatish» ruxsatini yoqing."
-                setTextColor(textSecondary)
-                textSize = 13f
-                setPadding(0, dp(6), 0, dp(14))
-            }
-            val permBtn = TextView(this@MainActivity).apply {
-                text = "RUXSATNI YOQISH"
-                setTextColor(Color.WHITE)
-                textSize = 13f
-                typeface = Typeface.DEFAULT_BOLD
-                gravity = Gravity.CENTER
-                setPadding(dp(16), dp(12), dp(16), dp(12))
-                background = roundRectDrawable(redDanger, 12)
-                setOnClickListener {
-                    val intent = Intent(
+            addView(pTitle)
+
+            overlayPermRow = createPermActionRow(
+                "1. Boshqa ilovalar ustida ko'rsatish",
+                "Chetki himoya va tugmani ekranga chiqarish uchun"
+            ) {
+                startActivity(
+                    Intent(
                         Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                         Uri.parse("package:$packageName")
                     )
-                    startActivity(intent)
-                }
+                )
             }
-            addView(permTitle)
-            addView(permDesc)
-            addView(permBtn)
+
+            usagePermRow = createPermActionRow(
+                "2. Foydalanish ma'lumotlariga ruxsat",
+                "Faqat o'yinga kirganda yoqilib, chiqqanda o'chishi uchun"
+            ) {
+                startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            }
+
+            addView(overlayPermRow)
+            addView(usagePermRow)
         }
         root.addView(permCard)
 
-        // --- HERO STATUS & POWER CARD ---
+        // =====================================================================
+        // 3. GAME GUARD STATUS & MASTER POWER CARD
+        // =====================================================================
         val statusCard = createCard(cardSurface, cardBorder).apply {
-            val topStatusRow = LinearLayout(this@MainActivity).apply {
+            val topRow = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
@@ -165,8 +181,8 @@ class MainActivity : AppCompatActivity() {
                 typeface = Typeface.DEFAULT_BOLD
             }
 
-            topStatusRow.addView(statusDot)
-            topStatusRow.addView(statusTitle)
+            topRow.addView(statusDot)
+            topRow.addView(statusTitle)
 
             statusSubtitle = TextView(this@MainActivity).apply {
                 setTextColor(textSecondary)
@@ -178,214 +194,371 @@ class MainActivity : AppCompatActivity() {
                 textSize = 14f
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
-                setPadding(dp(16), dp(15), dp(16), dp(15))
+                setPadding(dp(16), dp(14), dp(16), dp(14))
                 setOnClickListener {
-                    if (!Settings.canDrawOverlays(this@MainActivity)) {
+                    if (!PrefsHelper.hasOverlayPermission(this@MainActivity) ||
+                        !PrefsHelper.hasUsageStatsPermission(this@MainActivity)
+                    ) {
                         Toast.makeText(
                             this@MainActivity,
-                            "Avval tizim ruxsatini yoqing!",
+                            "Avval yuqoridagi 2 ta ruxsatni yoqing!",
                             Toast.LENGTH_SHORT
                         ).show()
                         return@setOnClickListener
                     }
+                    if (PrefsHelper.getSelectedGames(this@MainActivity).isEmpty()) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Avval kamida 1 ta o'yinni tanlang!",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        showGamePickerDialog()
+                        return@setOnClickListener
+                    }
                     val intent = Intent(this@MainActivity, EdgeBlockService::class.java)
-                    if (EdgeBlockService.isRunning) {
+                    if (EdgeBlockService.isServiceRunning) {
                         stopService(intent)
                     } else {
                         startForegroundService(intent)
                     }
-                    postDelayed({ refreshUiState() }, 120)
+                    postDelayed({ refreshUiState() }, 150)
                 }
             }
 
-            addView(topStatusRow)
+            addView(topRow)
             addView(statusSubtitle)
             addView(mainActionBtn)
         }
         root.addView(statusCard)
 
-        // --- LIVE LANDSCAPE PREVIEW CARD ---
-        val previewCard = createCard(cardSurface, cardBorder).apply {
+        // =====================================================================
+        // 4. SELECTED GAMES CARD (ONLY WORKS INSIDE THESE GAMES)
+        // =====================================================================
+        val gamesCard = createCard(cardSurface, cardBorder).apply {
             val secTitle = TextView(this@MainActivity).apply {
-                text = "JONLI EKRAN KO'RINISHI (GORIZONTAL)"
+                text = "O'YINLAR RO'YXATI (FAQAT SHULARDA ISHLAYDI)"
                 setTextColor(textSecondary)
                 textSize = 11f
                 typeface = Typeface.DEFAULT_BOLD
-                letterSpacing = 0.08f
-                setPadding(0, 0, 0, dp(12))
+                letterSpacing = 0.06f
             }
 
-            previewView = LandscapePreviewView(this@MainActivity).apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(145)
-                )
-                this.leftPx = leftWidth
-                this.rightPx = rightWidth
-                this.showTint = showTint
+            gamesSummaryText = TextView(this@MainActivity).apply {
+                setTextColor(textPrimary)
+                textSize = 14f
+                setPadding(0, dp(8), 0, dp(14))
             }
 
-            // Preset buttons row
-            val presetsRow = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(0, dp(14), 0, 0)
-            }
-
-            val presets = listOf(
-                "Yengil (35px)" to 35,
-                "O'rta (60px)" to 60,
-                "Keng (90px)" to 90
-            )
-
-            presets.forEachIndexed { index, (label, value) ->
-                val chip = TextView(this@MainActivity).apply {
-                    text = label
-                    setTextColor(textPrimary)
-                    textSize = 12f
-                    typeface = Typeface.DEFAULT_BOLD
-                    gravity = Gravity.CENTER
-                    setPadding(dp(8), dp(10), dp(8), dp(10))
-                    background = roundRectDrawable(Color.parseColor("#1B2332"), 10, cardBorder)
-                    layoutParams = LinearLayout.LayoutParams(
-                        0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        1f
-                    ).apply {
-                        if (index < presets.lastIndex) rightMargin = dp(8)
-                    }
-                    setOnClickListener {
-                        leftWidth = value
-                        rightWidth = value
-                        leftSeekBar.progress = value
-                        rightSeekBar.progress = value
-                        leftValueBadge.text = "$value px"
-                        rightValueBadge.text = "$value px"
-                        previewView.leftPx = value
-                        previewView.rightPx = value
-                        previewView.invalidate()
-                        prefs.edit()
-                            .putInt("left_width", value)
-                            .putInt("right_width", value)
-                            .apply()
-                        notifyServiceRefresh()
-                    }
-                }
-                presetsRow.addView(chip)
+            val pickGamesBtn = TextView(this@MainActivity).apply {
+                text = "+ O'YINLARNI TANLASH"
+                setTextColor(cyanAccent)
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = roundRectDrawable(Color.parseColor("#0D2330"), 12, Color.parseColor("#1D4E68"))
+                setOnClickListener { showGamePickerDialog() }
             }
 
             addView(secTitle)
-            addView(previewView)
-            addView(presetsRow)
+            addView(gamesSummaryText)
+            addView(pickGamesBtn)
         }
-        root.addView(previewCard)
+        root.addView(gamesCard)
 
-        // --- EDGE WIDTH SLIDERS CARD ---
-        val slidersCard = createCard(cardSurface, cardBorder).apply {
+        // =====================================================================
+        // 5. FLOATING CONTROLLER SETTINGS (MODE 1 & MODE 2 + SIZE + AUTO-DIM)
+        // =====================================================================
+        val controllerCard = createCard(cardSurface, cardBorder).apply {
             val secTitle = TextView(this@MainActivity).apply {
-                text = "CHETKI ZONA KENGLIGI"
+                text = "SUZIB YURUVCHI BOSHQARUV TUGMASI"
                 setTextColor(textSecondary)
                 textSize = 11f
                 typeface = Typeface.DEFAULT_BOLD
-                letterSpacing = 0.08f
-                setPadding(0, 0, 0, dp(14))
-            }
-            addView(secTitle)
-
-            // Left slider
-            val leftHeader = createSliderHeader("Chap chet (Joystik tomon)", "$leftWidth px")
-            leftValueBadge = leftHeader.second
-            leftSeekBar = createStyledSeekBar(leftWidth) { progress ->
-                leftWidth = progress
-                leftValueBadge.text = "$progress px"
-                previewView.leftPx = progress
-                previewView.invalidate()
-                prefs.edit().putInt("left_width", progress).apply()
-                notifyServiceRefresh()
-            }
-            addView(leftHeader.first)
-            addView(leftSeekBar)
-
-            // Right slider
-            val rightHeader = createSliderHeader("O'ng chet (Tugmalar tomon)", "$rightWidth px").apply {
-                (first.layoutParams as LinearLayout.LayoutParams).topMargin = dp(18)
-            }
-            rightValueBadge = rightHeader.second
-            rightSeekBar = createStyledSeekBar(rightWidth) { progress ->
-                rightWidth = progress
-                rightValueBadge.text = "$progress px"
-                previewView.rightPx = progress
-                previewView.invalidate()
-                prefs.edit().putInt("right_width", progress).apply()
-                notifyServiceRefresh()
-            }
-            addView(rightHeader.first)
-            addView(rightSeekBar)
-        }
-        root.addView(slidersCard)
-
-        // --- SMART BEHAVIOR SWITCHES CARD ---
-        val switchesCard = createCard(cardSurface, cardBorder).apply {
-            val secTitle = TextView(this@MainActivity).apply {
-                text = "AQLLI SOZLAMALAR"
-                setTextColor(textSecondary)
-                textSize = 11f
-                typeface = Typeface.DEFAULT_BOLD
-                letterSpacing = 0.08f
+                letterSpacing = 0.06f
                 setPadding(0, 0, 0, dp(10))
             }
             addView(secTitle)
 
-            val landscapeSwitch = createSwitchRow(
-                title = "Faqat gorizontal holatda ishlash",
-                subtitle = "Telefon tik turganda chetlar avtomatik ochiladi",
-                checked = landscapeOnly
-            ) { isChecked ->
-                landscapeOnly = isChecked
-                prefs.edit().putBoolean("landscape_only", isChecked).apply()
+            // Enable / Disable floating controller switch
+            val enableCtrlRow = createSwitchRow(
+                title = "O'yin ichida tugmani ko'rsatish",
+                subtitle = "O'chirilsa tugma ham, chiziq ham ko'rinmaydi",
+                checked = PrefsHelper.isControllerEnabled(this@MainActivity)
+            ) { checked ->
+                PrefsHelper.setControllerEnabled(this@MainActivity, checked)
                 notifyServiceRefresh()
             }
+            addView(enableCtrlRow)
 
-            val divider = View(this@MainActivity).apply {
-                setBackgroundColor(cardBorder)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(1)
-                ).apply {
-                    topMargin = dp(12)
-                    bottomMargin = dp(12)
+            // Mode selector pills
+            val modeRow = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(14), 0, dp(10))
+            }
+
+            modeBtnChip = TextView(this@MainActivity).apply {
+                text = "1. Dumaloq tugma"
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(11), dp(10), dp(11))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    rightMargin = dp(8)
+                }
+                setOnClickListener {
+                    PrefsHelper.setControllerMode(this@MainActivity, PrefsHelper.MODE_FLOATING_BUTTON)
+                    updateControllerModeUi()
+                    notifyServiceRefresh()
                 }
             }
 
-            val tintSwitch = createSwitchRow(
-                title = "Chetki chiziqni ko'rsatish",
-                subtitle = "O'chirilsa 100% ko'rinmas shaffof bo'ladi",
-                checked = showTint
-            ) { isChecked ->
-                showTint = isChecked
-                previewView.showTint = isChecked
-                previewView.invalidate()
-                prefs.edit().putBoolean("show_tint", isChecked).apply()
-                notifyServiceRefresh()
+            modeHandleChip = TextView(this@MainActivity).apply {
+                text = "2. Chetdagi chiziq"
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(11), dp(10), dp(11))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener {
+                    PrefsHelper.setControllerMode(this@MainActivity, PrefsHelper.MODE_EDGE_HANDLE)
+                    updateControllerModeUi()
+                    notifyServiceRefresh()
+                }
             }
 
-            addView(landscapeSwitch)
-            addView(divider)
-            addView(tintSwitch)
-        }
-        root.addView(switchesCard)
+            modeRow.addView(modeBtnChip)
+            modeRow.addView(modeHandleChip)
+            addView(modeRow)
 
-        // --- FOOTER TIP ---
-        val tipText = TextView(this).apply {
-            text = "Tezkor boshqaruv: Telefonning yuqori pardasini tushirib, tahrirlash (✏️) orqali «Edge Block» tugmasini qo'shib qo'ysangiz, o'yindan chiqmasdan yoqib-o'chira olasiz."
-            setTextColor(textSecondary)
-            textSize = 12f
-            setLineSpacing(dp(3).toFloat(), 1f)
-            setPadding(dp(4), dp(4), dp(4), 0)
+            modeDescText = TextView(this@MainActivity).apply {
+                setTextColor(textSecondary)
+                textSize = 12f
+                setPadding(0, 0, 0, dp(14))
+            }
+            addView(modeDescText)
+
+            // Controller Size Slider
+            val curSize = PrefsHelper.getControllerSize(this@MainActivity)
+            val sizeHeader = createSliderHeader("Tugma / Chiziq o'lchami", "${curSize} dp")
+            sizeBadge = sizeHeader.second
+            val sizeSeek = SeekBar(this@MainActivity).apply {
+                max = 44 // 40..84 dp
+                progress = (curSize - 40).coerceIn(0, 44)
+                progressTintList = ColorStateList.valueOf(cyanAccent)
+                thumbTintList = ColorStateList.valueOf(Color.WHITE)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                        if (fromUser) {
+                            val newSize = 40 + p
+                            sizeBadge.text = "${newSize} dp"
+                            PrefsHelper.setControllerSize(this@MainActivity, newSize)
+                            notifyServiceRefresh()
+                        }
+                    }
+                    override fun onStartTrackingTouch(sb: SeekBar?) {}
+                    override fun onStopTrackingTouch(sb: SeekBar?) {}
+                })
+            }
+            addView(sizeHeader.first)
+            addView(sizeSeek)
+
+            // 5-second Auto-Dim Switch
+            val dimRow = createSwitchRow(
+                title = "5 soniya tegilmasa xiralashish",
+                subtitle = "Xalaqit bermasligi uchun kichrayib xiralashadi",
+                checked = PrefsHelper.isAutoDimEnabled(this@MainActivity)
+            ) { checked ->
+                PrefsHelper.setAutoDimEnabled(this@MainActivity, checked)
+                notifyServiceRefresh()
+            }.apply {
+                setPadding(0, dp(14), 0, dp(12))
+            }
+            addView(dimRow)
+
+            // Test Preview Button (lets user see and drag Mode 1 / Mode 2 right now!)
+            val testBtn = TextView(this@MainActivity).apply {
+                text = "HOZIR EKRANDA SINAB KO'RISH (8 SONIYA)"
+                setTextColor(textPrimary)
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(11), dp(12), dp(11))
+                background = roundRectDrawable(Color.parseColor("#1B2434"), 10, cardBorder)
+                setOnClickListener {
+                    if (!PrefsHelper.hasOverlayPermission(this@MainActivity)) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Avval 1-ruxsatni yoqing!",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        return@setOnClickListener
+                    }
+                    val intent = Intent(this@MainActivity, EdgeBlockService::class.java).apply {
+                        action = EdgeBlockService.ACTION_TEST_PREVIEW
+                    }
+                    startForegroundService(intent)
+                    postDelayed({ refreshUiState() }, 150)
+                }
+            }
+            addView(testBtn)
         }
-        root.addView(tipText)
+        root.addView(controllerCard)
+
+        // =====================================================================
+        // 6. EDGE ZONE WIDTH, COLOR & TRANSPARENCY CARD + LIVE PREVIEW
+        // =====================================================================
+        val edgeCard = createCard(cardSurface, cardBorder).apply {
+            val secTitle = TextView(this@MainActivity).apply {
+                text = "CHETKI BLOKLASH ZONASI VA RANGI"
+                setTextColor(textSecondary)
+                textSize = 11f
+                typeface = Typeface.DEFAULT_BOLD
+                letterSpacing = 0.06f
+                setPadding(0, 0, 0, dp(12))
+            }
+            addView(secTitle)
+
+            previewView = LandscapePreviewView(this@MainActivity).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(140)
+                )
+                leftPx = PrefsHelper.getLeftWidth(this@MainActivity)
+                rightPx = PrefsHelper.getRightWidth(this@MainActivity)
+                edgeColor = PrefsHelper.getEdgeColor(this@MainActivity)
+                showTint = PrefsHelper.isShowTint(this@MainActivity)
+            }
+            addView(previewView)
+
+            // Color Palette Row
+            val colorLabel = TextView(this@MainActivity).apply {
+                text = "Chetki chiziq rangi"
+                setTextColor(textPrimary)
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, dp(14), 0, dp(10))
+            }
+            addView(colorLabel)
+
+            val paletteRow = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+
+            val savedColor = PrefsHelper.getEdgeColor(this@MainActivity)
+            val swatchViews = mutableListOf<View>()
+
+            PrefsHelper.COLOR_PALETTE.forEachIndexed { index, colorVal ->
+                val swatch = View(this@MainActivity).apply {
+                    val sz = dp(34)
+                    layoutParams = LinearLayout.LayoutParams(sz, sz).apply {
+                        if (index < PrefsHelper.COLOR_PALETTE.lastIndex) rightMargin = dp(12)
+                    }
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(colorVal)
+                        setStroke(
+                            dp(3),
+                            if (colorVal == savedColor) Color.WHITE else Color.parseColor("#2A3548")
+                        )
+                    }
+                    setOnClickListener {
+                        PrefsHelper.setEdgeColor(this@MainActivity, colorVal)
+                        PrefsHelper.setShowTint(this@MainActivity, true)
+                        previewView.edgeColor = colorVal
+                        previewView.showTint = true
+                        previewView.invalidate()
+                        swatchViews.forEachIndexed { i, sv ->
+                            val c = PrefsHelper.COLOR_PALETTE[i]
+                            (sv.background as GradientDrawable).setStroke(
+                                dp(3),
+                                if (c == colorVal) Color.WHITE else Color.parseColor("#2A3548")
+                            )
+                        }
+                        notifyServiceRefresh()
+                    }
+                }
+                swatchViews.add(swatch)
+                paletteRow.addView(swatch)
+            }
+            addView(paletteRow)
+
+            // Transparent / Invisible Toggle
+            val transSwitch = createSwitchRow(
+                title = "100% Shaffof (Ko'rinmas rejim)",
+                subtitle = "Rangli chiziq yo'qoladi, lekin sensor bloklanadi",
+                checked = !PrefsHelper.isShowTint(this@MainActivity)
+            ) { invisible ->
+                PrefsHelper.setShowTint(this@MainActivity, !invisible)
+                previewView.showTint = !invisible
+                previewView.invalidate()
+                notifyServiceRefresh()
+            }.apply {
+                setPadding(0, dp(14), 0, dp(14))
+            }
+            addView(transSwitch)
+
+            // Left Width Slider
+            val leftW = PrefsHelper.getLeftWidth(this@MainActivity)
+            val leftHeader = createSliderHeader("Chap chet kengligi", "$leftW px")
+            leftValueBadge = leftHeader.second
+            leftSeekBar = SeekBar(this@MainActivity).apply {
+                max = 140
+                progress = leftW
+                progressTintList = ColorStateList.valueOf(cyanAccent)
+                thumbTintList = ColorStateList.valueOf(Color.WHITE)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                        if (fromUser) {
+                            leftValueBadge.text = "$p px"
+                            previewView.leftPx = p
+                            previewView.invalidate()
+                            PrefsHelper.setLeftWidth(this@MainActivity, p)
+                            notifyServiceRefresh()
+                        }
+                    }
+                    override fun onStartTrackingTouch(sb: SeekBar?) {}
+                    override fun onStopTrackingTouch(sb: SeekBar?) {}
+                })
+            }
+            addView(leftHeader.first)
+            addView(leftSeekBar)
+
+            // Right Width Slider
+            val rightW = PrefsHelper.getRightWidth(this@MainActivity)
+            val rightHeader = createSliderHeader("O'ng chet kengligi", "$rightW px").apply {
+                (first.layoutParams as LinearLayout.LayoutParams).topMargin = dp(14)
+            }
+            rightValueBadge = rightHeader.second
+            rightSeekBar = SeekBar(this@MainActivity).apply {
+                max = 140
+                progress = rightW
+                progressTintList = ColorStateList.valueOf(cyanAccent)
+                thumbTintList = ColorStateList.valueOf(Color.WHITE)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                        if (fromUser) {
+                            rightValueBadge.text = "$p px"
+                            previewView.rightPx = p
+                            previewView.invalidate()
+                            PrefsHelper.setRightWidth(this@MainActivity, p)
+                            notifyServiceRefresh()
+                        }
+                    }
+                    override fun onStartTrackingTouch(sb: SeekBar?) {}
+                    override fun onStopTrackingTouch(sb: SeekBar?) {}
+                })
+            }
+            addView(rightHeader.first)
+            addView(rightSeekBar)
+        }
+        root.addView(edgeCard)
 
         scrollView.addView(root)
         setContentView(scrollView)
+
+        updateControllerModeUi()
         refreshUiState()
     }
 
@@ -395,29 +568,210 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshUiState() {
-        val hasPerm = Settings.canDrawOverlays(this)
-        permCard.visibility = if (hasPerm) View.GONE else View.VISIBLE
+        val hasOverlay = PrefsHelper.hasOverlayPermission(this)
+        val hasUsage = PrefsHelper.hasUsageStatsPermission(this)
 
-        val active = EdgeBlockService.isRunning
-        if (active) {
+        overlayPermRow.visibility = if (hasOverlay) View.GONE else View.VISIBLE
+        usagePermRow.visibility = if (hasUsage) View.GONE else View.VISIBLE
+        permCard.visibility = if (hasOverlay && hasUsage) View.GONE else View.VISIBLE
+
+        // Selected games list summary
+        val selectedPkgs = PrefsHelper.getSelectedGames(this)
+        if (selectedPkgs.isEmpty()) {
+            gamesSummaryText.text = "Hali hech qanday o'yin tanlanmagan"
+            gamesSummaryText.setTextColor(redDanger)
+        } else {
+            val names = selectedPkgs.map { pkg ->
+                runCatching {
+                    val info = packageManager.getApplicationInfo(pkg, 0)
+                    packageManager.getApplicationLabel(info).toString()
+                }.getOrDefault(pkg)
+            }.sorted()
+            gamesSummaryText.text = "Tanlangan (${names.size}): ${names.joinToString(", ")}"
+            gamesSummaryText.setTextColor(textPrimary)
+        }
+
+        val running = EdgeBlockService.isServiceRunning
+        if (running) {
             statusDot.background = pillDrawable(greenActive, greenActive)
-            statusTitle.text = "Himoya faol"
-            statusSubtitle.text = "O'yin vaqtida ikki chetdagi tasodifiy tegishlar bloklanmoqda"
-            mainActionBtn.text = "HIMOYANI O'CHIRISH"
+            statusTitle.text = "O'yin nazorati yoqilgan"
+            statusSubtitle.text = "Tanlangan o'yinga kirishingiz bilan avtomatik ishga tushadi, chiqqaningizda o'chadi"
+            mainActionBtn.text = "NAZORATNI O'CHIRISH"
             mainActionBtn.setTextColor(redDanger)
             mainActionBtn.background = roundRectDrawable(Color.parseColor("#24151B"), 14, Color.parseColor("#5C2331"))
         } else {
             statusDot.background = pillDrawable(textSecondary, textSecondary)
-            statusTitle.text = "Himoya o'chirilgan"
-            statusSubtitle.text = "eFootball o'ynashdan oldin faollashtiring"
-            mainActionBtn.text = "HIMOYANI YOQISH"
+            statusTitle.text = "O'yin nazorati o'chirilgan"
+            statusSubtitle.text = "O'yindan tashqari paytda umuman ishlamaydi"
+            mainActionBtn.text = "O'YIN NAZORATINI YOQISH"
             mainActionBtn.setTextColor(Color.WHITE)
             mainActionBtn.background = roundRectDrawable(bluePrimary, 14)
         }
     }
 
+    private fun updateControllerModeUi() {
+        val mode = PrefsHelper.getControllerMode(this)
+        if (mode == PrefsHelper.MODE_FLOATING_BUTTON) {
+            modeBtnChip.setTextColor(Color.BLACK)
+            modeBtnChip.background = roundRectDrawable(cyanAccent, 10)
+            modeHandleChip.setTextColor(textSecondary)
+            modeHandleChip.background = roundRectDrawable(Color.parseColor("#1B2332"), 10, cardBorder)
+            modeDescText.text = "Ekranning istalgan joyiga qo'yiladigan dumaloq tugma. Bir bosishda himoyani yoqadi/o'chiradi va 5 soniya tegilmasa xiralashib kichrayadi."
+        } else {
+            modeHandleChip.setTextColor(Color.BLACK)
+            modeHandleChip.background = roundRectDrawable(cyanAccent, 10)
+            modeBtnChip.setTextColor(textSecondary)
+            modeBtnChip.background = roundRectDrawable(Color.parseColor("#1B2332"), 10, cardBorder)
+            modeDescText.text = "Ekranning 4 chetiga yopishadigan ingichka chiziq. Ekran markaziga qarab sursangiz tezkor sozlash oynasi ochiladi."
+        }
+    }
+
+    // =========================================================================
+    // INSTALLED APPS / GAMES PICKER DIALOG
+    // =========================================================================
+    private fun showGamePickerDialog() {
+        val pm = packageManager
+        val allApps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+            .filter { info ->
+                info.packageName != packageName &&
+                        pm.getLaunchIntentForPackage(info.packageName) != null
+            }
+            .map { info ->
+                val isGame = (info.flags and ApplicationInfo.FLAG_IS_GAME) != 0 ||
+                        info.category == ApplicationInfo.CATEGORY_GAME ||
+                        info.packageName.contains("pesam", ignoreCase = true) ||
+                        info.packageName.contains("game", ignoreCase = true)
+                Triple(
+                    info.packageName,
+                    pm.getApplicationLabel(info).toString(),
+                    isGame
+                )
+            }
+            .sortedWith(compareByDescending<Triple<String, String, Boolean>> { it.third }.thenBy { it.second.lowercase() })
+
+        val selectedSet = PrefsHelper.getSelectedGames(this).toMutableSet()
+
+        val dialogLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(8))
+            setBackgroundColor(cardSurface)
+        }
+
+        val searchBox = EditText(this).apply {
+            hint = "O'yin nomini qidiring (masalan: eFootball)..."
+            setHintTextColor(textSecondary)
+            setTextColor(textPrimary)
+            textSize = 14f
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = roundRectDrawable(bgObsidian, 10, cardBorder)
+        }
+        dialogLayout.addView(searchBox)
+
+        val listScroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(340)
+            ).apply {
+                topMargin = dp(12)
+            }
+        }
+
+        val listContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        listScroll.addView(listContainer)
+        dialogLayout.addView(listScroll)
+
+        fun renderFilteredList(query: String) {
+            listContainer.removeAllViews()
+            val q = query.trim().lowercase()
+            val filtered = if (q.isEmpty()) {
+                allApps
+            } else {
+                allApps.filter { it.second.lowercase().contains(q) || it.first.lowercase().contains(q) }
+            }
+
+            filtered.forEach { (pkg, label, isGame) ->
+                val cb = CheckBox(this).apply {
+                    text = if (isGame) "$label  🎮" else label
+                    setTextColor(textPrimary)
+                    textSize = 14f
+                    isChecked = selectedSet.contains(pkg)
+                    buttonTintList = ColorStateList.valueOf(cyanAccent)
+                    setPadding(dp(6), dp(10), dp(6), dp(10))
+                    setOnCheckedChangeListener { _, checked ->
+                        if (checked) selectedSet.add(pkg) else selectedSet.remove(pkg)
+                    }
+                }
+                listContainer.addView(cb)
+            }
+        }
+
+        renderFilteredList("")
+
+        searchBox.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                renderFilteredList(s?.toString() ?: "")
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("O'yinlarni tanlang")
+            .setView(dialogLayout)
+            .setPositiveButton("Saqlash") { _, _ ->
+                PrefsHelper.setSelectedGames(this, selectedSet)
+                refreshUiState()
+                notifyServiceRefresh()
+            }
+            .setNegativeButton("Bekor qilish", null)
+            .show()
+    }
+
+    private fun createPermActionRow(title: String, sub: String, onClick: () -> Unit): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, dp(6))
+
+            val col = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    rightMargin = dp(10)
+                }
+            }
+            val t1 = TextView(this@MainActivity).apply {
+                text = title
+                setTextColor(textPrimary)
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            val t2 = TextView(this@MainActivity).apply {
+                text = sub
+                setTextColor(textSecondary)
+                textSize = 11f
+            }
+            col.addView(t1)
+            col.addView(t2)
+
+            val btn = TextView(this@MainActivity).apply {
+                text = "YOQISH"
+                setTextColor(Color.WHITE)
+                textSize = 11f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                background = roundRectDrawable(redDanger, 8)
+                setOnClickListener { onClick() }
+            }
+
+            addView(col)
+            addView(btn)
+        }
+    }
+
     private fun notifyServiceRefresh() {
-        if (EdgeBlockService.isRunning) {
+        if (EdgeBlockService.isServiceRunning) {
             val intent = Intent(this, EdgeBlockService::class.java).apply {
                 action = EdgeBlockService.ACTION_REFRESH
             }
@@ -428,7 +782,7 @@ class MainActivity : AppCompatActivity() {
     private fun createCard(bgColor: Int, borderColor: Int): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(18), dp(18), dp(18))
+            setPadding(dp(16), dp(16), dp(16), dp(16))
             background = roundRectDrawable(bgColor, 18, borderColor)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -447,13 +801,13 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                bottomMargin = dp(8)
+                bottomMargin = dp(6)
             }
         }
         val titleTv = TextView(this).apply {
             text = label
             setTextColor(textPrimary)
-            textSize = 14f
+            textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
@@ -462,30 +816,12 @@ class MainActivity : AppCompatActivity() {
             setTextColor(cyanAccent)
             textSize = 12f
             typeface = Typeface.MONOSPACE
-            setPadding(dp(10), dp(4), dp(10), dp(4))
+            setPadding(dp(9), dp(3), dp(9), dp(3))
             background = roundRectDrawable(Color.parseColor("#0D2330"), 8)
         }
         row.addView(titleTv)
         row.addView(badgeTv)
         return Pair(row, badgeTv)
-    }
-
-    private fun createStyledSeekBar(initial: Int, onChange: (Int) -> Unit): SeekBar {
-        return SeekBar(this).apply {
-            max = 140
-            progress = initial
-            progressTintList = ColorStateList.valueOf(cyanAccent)
-            thumbTintList = ColorStateList.valueOf(Color.WHITE)
-            progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#253042"))
-            setPadding(dp(6), dp(4), dp(6), dp(4))
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                    if (fromUser) onChange(p)
-                }
-                override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {}
-            })
-        }
     }
 
     private fun createSwitchRow(
@@ -551,10 +887,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    // --- CUSTOM LIVE PHONE PREVIEW ---
+    // =========================================================================
+    // CUSTOM LIVE LANDSCAPE PREVIEW
+    // =========================================================================
     class LandscapePreviewView(context: Context) : View(context) {
         var leftPx: Int = 55
         var rightPx: Int = 55
+        var edgeColor: Int = Color.parseColor("#00E5FF")
         var showTint: Boolean = true
 
         private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -571,17 +910,13 @@ class MainActivity : AppCompatActivity() {
             style = Paint.Style.STROKE
             strokeWidth = 2.5f
         }
-        private val zoneFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-        }
+        private val zoneFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val zoneStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#00E5FF")
             style = Paint.Style.STROKE
             strokeWidth = 3f
         }
         private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#64748B")
-            textSize = 26f
             textAlign = Paint.Align.CENTER
             typeface = Typeface.DEFAULT_BOLD
         }
@@ -598,7 +933,7 @@ class MainActivity : AppCompatActivity() {
             val pad = 8f
             val w = width.toFloat() - pad * 2
             val h = height.toFloat() - pad * 2
-            val corner = 34f
+            val corner = 32f
 
             rect.set(pad, pad, pad + w, pad + h)
             canvas.drawRoundRect(rect, corner, corner, bodyPaint)
@@ -608,24 +943,26 @@ class MainActivity : AppCompatActivity() {
             canvas.save()
             canvas.clipPath(clipPath)
 
-            // Subtle stadium center pitch lines
             val cx = pad + w / 2f
             val cy = pad + h / 2f
             canvas.drawLine(cx, pad, cx, pad + h, fieldLinePaint)
             canvas.drawCircle(cx, cy, h * 0.24f, fieldLinePaint)
 
-            // Scale 0..140px to visual width on preview phone
             val maxVisualZone = w * 0.22f
             val leftW = (leftPx / 140f) * maxVisualZone
             val rightW = (rightPx / 140f) * maxVisualZone
 
+            val r = Color.red(edgeColor)
+            val g = Color.green(edgeColor)
+            val b = Color.blue(edgeColor)
+
             zoneFillPaint.color = if (showTint) {
-                Color.argb(95, 0, 229, 255)
+                Color.argb(95, r, g, b)
             } else {
-                Color.argb(38, 148, 163, 184)
+                Color.argb(35, 148, 163, 184)
             }
             zoneStrokePaint.color = if (showTint) {
-                Color.parseColor("#00E5FF")
+                edgeColor
             } else {
                 Color.parseColor("#475569")
             }
@@ -639,10 +976,7 @@ class MainActivity : AppCompatActivity() {
                 canvas.drawLine(pad + w - rightW, pad, pad + w - rightW, pad + h, zoneStrokePaint)
             }
 
-            // Punch-hole camera dot (S25 Ultra style)
-            canvas.drawCircle(pad + 26f, cy, 7f, cameraPaint)
-
-            // Center label
+            canvas.drawCircle(pad + 24f, cy, 7f, cameraPaint)
             labelPaint.textSize = 11f * resources.displayMetrics.density
             canvas.drawText("S25 ULTRA • O'YIN EKRANI", cx, cy + 4f * resources.displayMetrics.density, labelPaint)
 

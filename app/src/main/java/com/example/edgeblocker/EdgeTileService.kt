@@ -1,7 +1,6 @@
 package com.example.edgeblocker
 
 import android.content.Intent
-import android.provider.Settings
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 
@@ -9,17 +8,17 @@ class EdgeTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
-        updateTileState(EdgeBlockService.isRunning)
+        updateTileState(EdgeBlockService.isServiceRunning)
     }
 
     override fun onClick() {
         super.onClick()
-        if (!Settings.canDrawOverlays(this)) {
+        if (!PrefsHelper.hasOverlayPermission(this)) {
             updateTileState(false)
             return
         }
         val intent = Intent(this, EdgeBlockService::class.java)
-        if (EdgeBlockService.isRunning) {
+        if (EdgeBlockService.isServiceRunning) {
             stopService(intent)
             updateTileState(false)
         } else {
